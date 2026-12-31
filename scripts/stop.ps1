@@ -14,7 +14,7 @@ try {
 
 try {
   $trayProcs = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" -ErrorAction Stop |
-    Where-Object { $_.CommandLine -match 'uni-vpn-auto[\\/]+tray[\\/]+tray\.ps1' }
+    Where-Object { $_.CommandLine -match 'tray[\\/]+tray\.ps1' }
   foreach ($proc in $trayProcs) {
     Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
     Write-Host "Uni VPN Auto tray stopped (PID $($proc.ProcessId))." -ForegroundColor Yellow

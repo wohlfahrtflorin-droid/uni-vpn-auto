@@ -8,9 +8,27 @@ import { hasStoredCredentials, loadCredentials } from './credential-store.js';
 import { CiscoVpnClient } from './vpn-client.js';
 import { getCurrentWifiSsid } from './wifi.js';
 
+const MAX_LOG_BYTES = 1024 * 1024; // 1 MB
+
+export function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  return origin.startsWith('moz-extension://') || origin.startsWith('chrome-extension://');
+}
+
+function rotateLogIfNeeded(logPath) {
+  try {
+    if (fs.existsSync(logPath) && fs.statSync(logPath).size > MAX_LOG_BYTES) {
+      fs.renameSync(logPath, `${logPath}.old`);
+    }
+  } catch {
+    // ignore rotation errors
+  }
+}
+
 function createLogger() {
   ensureDataDir();
   const logPath = getLogPath();
+  rotateLogIfNeeded(logPath);
   const write = (level, msg) => {
     const line = `[${new Date().toISOString()}] [${level}] ${msg}\n`;
     try {
@@ -52,14 +70,24 @@ function readJsonBody(req) {
   });
 }
 
-function sendJson(res, statusCode, payload) {
+function corsHeaders(origin) {
+  if (origin && isAllowedOrigin(origin)) {
+    return {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      Vary: 'Origin',
+    };
+  }
+  return {};
+}
+
+function sendJson(res, statusCode, payload, origin) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
     'Cache-Control': 'no-store',
+    ...corsHeaders(origin),
   });
   res.end(body);
 }
@@ -86,67 +114,81 @@ export function startServer() {
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${config.host}:${config.port}`);
+    const origin = req.headers.origin;
+
+    if (origin && !isAllowedOrigin(origin)) {
+      logger.warn(`Blocked request from disallowed origin: ${origin}`);
+      sendJson(res, 403, { error: 'Forbidden origin' });
+      return;
+    }
 
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
-      });
+      res.writeHead(204, corsHeaders(origin));
       res.end();
       return;
     }
 
     try {
       if (req.method === 'GET' && url.pathname === '/api/health') {
-        return sendJson(res, 200, { ok: true, pid: process.pid });
+        return sendJson(res, 200, { ok: true, pid: process.pid }, origin);
       }
 
       if (req.method === 'GET' && url.pathname === '/api/status') {
-        return sendJson(res, 200, controller.getStatus());
+        return sendJson(res, 200, controller.getStatus(), origin);
       }
 
       if (req.method === 'POST' && url.pathname === '/api/heartbeat') {
         const body = await readJsonBody(req);
         const status = await controller.reportTabs(body);
-        return sendJson(res, 200, status);
+        return sendJson(res, 200, status, origin);
       }
 
       if (req.method === 'POST' && url.pathname === '/api/connect') {
         const status = await controller.connect({ manual: true });
-        return sendJson(res, 200, status);
+        return sendJson(res, 200, status, origin);
       }
 
       if (req.method === 'POST' && url.pathname === '/api/disconnect') {
         const status = await controller.disconnect();
-        return sendJson(res, 200, status);
+        return sendJson(res, 200, status, origin);
       }
 
       if (req.method === 'POST' && url.pathname === '/api/auto') {
         const body = await readJsonBody(req);
         const status = controller.setAutoEnabled(Boolean(body.enabled));
         await controller.reconcile();
-        return sendJson(res, 200, status);
+        return sendJson(res, 200, status, origin);
       }
 
       if (req.method === 'PUT' && url.pathname === '/api/config') {
         const body = await readJsonBody(req);
         const status = controller.updateConfig(body);
-        return sendJson(res, 200, status);
+        return sendJson(res, 200, status, origin);
       }
 
       if (req.method === 'POST' && url.pathname === '/api/shutdown') {
-        sendJson(res, 200, { ok: true });
+        sendJson(res, 200, { ok: true }, origin);
         logger.info('Shutdown requested via API.');
         setTimeout(() => process.exit(0), 100);
         return;
       }
 
-      sendJson(res, 404, { error: 'Not found' });
+      sendJson(res, 404, { error: 'Not found' }, origin);
     } catch (err) {
       logger.error(`HTTP ${req.method} ${url.pathname} error: ${err.message}`);
-      sendJson(res, 500, { error: err.message });
+      sendJson(res, 500, { error: err.message }, origin);
     }
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      logger.error(
+        `Port ${config.port} is already in use. Another uni-vpn-auto helper may already be running.`
+      );
+    } else {
+      logger.error(`HTTP server error: ${err.message}`);
+    }
+    process.exit(1);
   });
 
   server.listen(config.port, config.host, async () => {

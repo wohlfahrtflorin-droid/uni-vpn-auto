@@ -51,7 +51,8 @@
         showToast('Uni VPN connected — reloading page...', '#16a34a');
         setTimeout(() => window.location.reload(), 800);
       } else if (status?.autoEnabled) {
-        showToast('Uni VPN Auto: Connecting to vpn.uni-halle.de… Page will reload automatically.', '#f59e0b');
+        const host = status?.config?.vpnHost || 'university VPN';
+        showToast(`Uni VPN Auto: Connecting to ${host}… Page will reload automatically.`, '#f59e0b');
       } else {
         showToast('Uni VPN Auto is paused. Open the extension popup to connect.', '#64748b');
       }

@@ -33,8 +33,18 @@ function Test-HelperAlive {
 
 function Start-HelperProcess {
   if (Test-HelperAlive) { return $null }
+  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+  if (-not $nodeCmd) {
+    [System.Windows.Forms.MessageBox]::Show(
+      "Node.js (v20+) was not found in PATH.`n`nPlease install Node.js from https://nodejs.org/ and restart Uni VPN Auto.",
+      'Uni VPN Auto - Node.js Required',
+      [System.Windows.Forms.MessageBoxButtons]::OK,
+      [System.Windows.Forms.MessageBoxIcon]::Error
+    ) | Out-Null
+    return $null
+  }
   $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = 'node'
+  $psi.FileName = $nodeCmd.Source
   $psi.Arguments = "`"$helperEntry`""
   $psi.WorkingDirectory = $repoRoot
   $psi.UseShellExecute = $false
@@ -164,6 +174,11 @@ $itemCreds.Add_Click({
 $itemLogs.Add_Click({
   if (Test-Path $logPath) {
     Start-Process notepad.exe -ArgumentList "`"$logPath`""
+  } else {
+    $dataDir = Split-Path -Parent $logPath
+    if (Test-Path $dataDir) {
+      Start-Process explorer.exe -ArgumentList "`"$dataDir`""
+    }
   }
 })
 
