@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildConnectStdin,
   detectAuthFailure,
+  detectPrompt,
   parseVpnState,
   sanitizeOutput,
 } from '../src/vpn-client.js';
@@ -54,6 +55,18 @@ test('sanitizeOutput redacts password and detectAuthFailure catches German/Engli
   assert.equal(detectAuthFailure('Login failed.'), true);
   assert.equal(detectAuthFailure('Anmeldung fehlgeschlagen'), true);
   assert.equal(detectAuthFailure('Connected successfully'), false);
+});
+
+test('detectPrompt recognizes German and English Cisco Secure Client prompts', () => {
+  assert.equal(detectPrompt('    0) VPN\n    1) VPN-2FA\nGruppe: [VPN] '), 'group');
+  assert.equal(detectPrompt('Group: [VPN] '), 'group');
+  assert.equal(detectPrompt('Benutzername: '), 'username');
+  assert.equal(detectPrompt('Username: [abcde] '), 'username');
+  assert.equal(detectPrompt('Kennwort: '), 'password');
+  assert.equal(detectPrompt('Password: '), 'password');
+  assert.equal(detectPrompt('Passcode: '), 'password');
+  assert.equal(detectPrompt('Akzeptieren? [y/n]: '), 'accept');
+  assert.equal(detectPrompt('>> state: Getrennt\nVPN> '), null);
 });
 
 test('parseCurrentSsid and isCampusWifi work on Windows netsh output', () => {

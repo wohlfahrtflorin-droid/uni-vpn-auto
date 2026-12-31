@@ -83,6 +83,15 @@ export function detectAuthFailure(output) {
   );
 }
 
+export function detectPrompt(text) {
+  if (!text) return null;
+  if (/(?:^|[\r\n\s])(?:Gruppe|Group)\s*:/i.test(text)) return 'group';
+  if (/(?:^|[\r\n\s])(?:Benutzername|Username)\s*:/i.test(text)) return 'username';
+  if (/(?:^|[\r\n\s])(?:Kennwort|Passwort|Password|Passcode)\s*:/i.test(text)) return 'password';
+  if (/(?:accept\?|akzeptieren\?|\[\s*[yj]\s*\/\s*n\s*\])/i.test(text)) return 'accept';
+  return null;
+}
+
 export function buildConnectStdin({ host, group, username, password }) {
   const lines = [`connect ${host}`];
   if (group) {
@@ -125,24 +134,29 @@ export class CiscoVpnClient {
 
   async closeGuiIfRunning() {
     if (!this.closeGuiBeforeConnect) return;
-    try {
-      await execFileAsync(
-        'taskkill',
-        ['/IM', 'vpnui.exe', '/F'],
-        { windowsHide: true, timeout: 5000 }
-      );
-      this.logger.info('Closed Cisco Secure Client GUI (vpnui.exe) to allow CLI connect.');
-      await new Promise((r) => setTimeout(r, 400));
-    } catch {
-      // vpnui.exe was not running; ignore
+    const guiExecutables = ['csc_ui.exe', 'vpnui.exe'];
+    let closedAny = false;
+    for (const exe of guiExecutables) {
+      try {
+        await execFileAsync(
+          'taskkill',
+          ['/IM', exe, '/F'],
+          { windowsHide: true, timeout: 5000 }
+        );
+        this.logger.info(`Closed Cisco Secure Client GUI (${exe}) to allow CLI connect.`);
+        closedAny = true;
+      } catch {
+        // process was not running; ignore
+      }
+    }
+    if (closedAny) {
+      await new Promise((r) => setTimeout(r, 500));
     }
   }
 
   async connect({ host, group, username, password }) {
     const cli = resolveVpnCliPath(this.vpnCliPath);
     await this.closeGuiIfRunning();
-
-    const stdinPayload = buildConnectStdin({ host, group, username, password });
 
     const output = await new Promise((resolve, reject) => {
       const child = spawn(cli, ['-s'], {
@@ -151,17 +165,91 @@ export class CiscoVpnClient {
       });
 
       let combined = '';
+      let pending = '';
+      let sentGroup = false;
+      let sentUsername = false;
+      let sentPassword = false;
+      let sentAccept = false;
+      let finishing = false;
+
+      const finishSoon = () => {
+        if (finishing) return;
+        finishing = true;
+        try {
+          child.stdin.write('exit\r\n');
+          child.stdin.end();
+        } catch {
+          // ignore
+        }
+        setTimeout(() => {
+          if (!child.killed) {
+            child.kill();
+          }
+        }, 1500);
+      };
+
       const timer = setTimeout(() => {
         child.kill();
-        reject(new Error('vpncli connect timed out after 45s'));
+        const snippet = sanitizeOutput(combined, password).slice(-600);
+        reject(new Error(`vpncli connect timed out after 45s. Output tail: ${snippet}`));
       }, 45000);
 
-      child.stdout.on('data', (chunk) => {
-        combined += chunk.toString('utf8');
-      });
-      child.stderr.on('data', (chunk) => {
-        combined += chunk.toString('utf8');
-      });
+      const handleChunk = (chunk) => {
+        const text = chunk.toString('utf8');
+        combined += text;
+        pending += text;
+
+        if (finishing) return;
+
+        // Fail fast on explicit Cisco CLI errors after connect starts
+        if (/>>\s*error:/i.test(pending)) {
+          pending = '';
+          finishSoon();
+          return;
+        }
+
+        // Complete immediately once connected
+        if (/>>\s*state:\s*(?:Connected|Verbunden)\b/i.test(pending)) {
+          pending = '';
+          finishSoon();
+          return;
+        }
+
+        const prompt = detectPrompt(pending);
+        if (!prompt) return;
+
+        if (prompt === 'group' && !sentGroup) {
+          sentGroup = true;
+          pending = '';
+          child.stdin.write(`${group || ''}\r\n`);
+        } else if (prompt === 'username') {
+          if (sentUsername) {
+            // Re-prompted for username => auth failed; abort to avoid account lockout
+            pending = '';
+            finishSoon();
+            return;
+          }
+          sentUsername = true;
+          pending = '';
+          child.stdin.write(`${username}\r\n`);
+        } else if (prompt === 'password') {
+          if (sentPassword) {
+            pending = '';
+            finishSoon();
+            return;
+          }
+          sentPassword = true;
+          pending = '';
+          child.stdin.write(`${password}\r\n`);
+        } else if (prompt === 'accept' && !sentAccept) {
+          sentAccept = true;
+          pending = '';
+          child.stdin.write('y\r\n');
+        }
+      };
+
+      child.stdout.on('data', handleChunk);
+      child.stderr.on('data', handleChunk);
       child.on('error', (err) => {
         clearTimeout(timer);
         reject(err);
@@ -171,8 +259,7 @@ export class CiscoVpnClient {
         resolve(combined);
       });
 
-      child.stdin.write(stdinPayload);
-      child.stdin.end();
+      child.stdin.write(`connect ${host}\r\n`);
     });
 
     const safeOut = sanitizeOutput(output, password);
