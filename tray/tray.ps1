@@ -9,6 +9,13 @@ param()
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+$createdNew = $false
+$mutex = New-Object System.Threading.Mutex($true, 'Local\UniVpnAutoTray', [ref]$createdNew)
+if (-not $createdNew) {
+  $mutex.Dispose()
+  exit 0
+}
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $helperEntry = Join-Path $repoRoot 'helper\src\server.js'
 $setupScript = Join-Path $repoRoot 'scripts\setup-credentials.ps1'
@@ -174,4 +181,13 @@ $itemQuit.Add_Click({
 })
 
 Update-TrayState
-[System.Windows.Forms.Application]::Run()
+try {
+  [System.Windows.Forms.Application]::Run()
+} finally {
+  $timer.Stop()
+  $timer.Dispose()
+  $notify.Visible = $false
+  $notify.Dispose()
+  try { $mutex.ReleaseMutex() } catch {}
+  $mutex.Dispose()
+}
