@@ -1,0 +1,14 @@
+{
+  "name": "uni-vpn-auto",
+  "version": "0.1.0",
+  "description": "Automatic Cisco Secure Client VPN controller for university websites (MLU Halle-Wittenberg)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node helper/src/server.js",
+    "test": "node --test helper/test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

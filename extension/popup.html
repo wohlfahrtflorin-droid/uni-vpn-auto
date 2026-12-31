@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Uni VPN Auto</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="title-row">
+        <span class="logo-dot" id="statusDot"></span>
+        <h1>Uni VPN Auto</h1>
+      </div>
+      <span class="badge" id="statusBadge">Checking...</span>
+    </header>
+
+    <div class="alert hidden" id="alertBox"></div>
+
+    <section class="card stats">
+      <div class="stat-row">
+        <span class="label">University tabs</span>
+        <strong id="tabCount">0</strong>
+      </div>
+      <div class="stat-row">
+        <span class="label">Network</span>
+        <strong id="wifiInfo">—</strong>
+      </div>
+      <div class="stat-row hidden" id="countdownRow">
+        <span class="label">Auto-disconnect in</span>
+        <strong id="countdownValue">—</strong>
+      </div>
+    </section>
+
+    <section class="card controls">
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-title">Automatic mode</div>
+          <div class="toggle-sub">Connect on uni tabs, disconnect when closed</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="autoToggle" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="btn-row">
+        <button id="connectBtn" class="btn primary">Connect</button>
+        <button id="disconnectBtn" class="btn secondary">Disconnect</button>
+      </div>
+    </section>
+
+    <section class="card domains">
+      <div class="section-head">
+        <span>Monitored domains</span>
+        <button id="addCurrentBtn" class="link-btn">+ Add current site</button>
+      </div>
+      <div class="domain-list" id="domainList"></div>
+      <form id="addDomainForm" class="add-form">
+        <input type="text" id="domainInput" placeholder="e.g. springer.com" autocomplete="off" />
+        <button type="submit" class="btn small">Add</button>
+      </form>
+    </section>
+
+    <footer class="footer">
+      <span>Delay before disconnect:</span>
+      <select id="delaySelect">
+        <option value="15">15s</option>
+        <option value="30">30s</option>
+        <option value="60">60s</option>
+        <option value="120">2 min</option>
+        <option value="300">5 min</option>
+      </select>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

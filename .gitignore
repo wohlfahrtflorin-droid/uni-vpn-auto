@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+*.log
+*.dat
+*.xml
+credentials.*
+.DS_Store
+Thumbs.db
