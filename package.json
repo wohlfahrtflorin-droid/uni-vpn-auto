@@ -1,6 +1,6 @@
 {
   "name": "uni-vpn-auto",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Automatic Cisco Secure Client VPN controller for university websites (MLU Halle-Wittenberg and other universities)",
   "license": "MIT",
   "private": true,
@@ -34,6 +34,8 @@
     "install:autostart": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/install-autostart.ps1",
     "uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/uninstall.ps1",
     "test": "node --test helper/test/*.test.js",
+    "bump": "node scripts/bump-version.mjs",
+    "bump:major": "node scripts/bump-version.mjs --major",
     "package:extensions": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/package-extensions.ps1",
     "package:firefox": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/package-extensions.ps1 -Target firefox",
     "package:chromium": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/package-extensions.ps1 -Target chromium"
