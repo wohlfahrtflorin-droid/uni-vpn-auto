@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureDataDir, getLogPath, loadConfig, saveConfig } from './config.js';
 import { VpnController } from './controller.js';
-import { hasStoredCredentials, loadCredentials } from './credentials.js';
+import { hasStoredCredentials, loadCredentials } from './credential-store.js';
 import { CiscoVpnClient } from './vpn-client.js';
 import { getCurrentWifiSsid } from './wifi.js';
 
