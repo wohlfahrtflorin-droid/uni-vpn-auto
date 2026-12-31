@@ -2,7 +2,7 @@
 .SYNOPSIS
   Guided setup for Uni VPN Auto on Windows.
   Checks prerequisites, saves DPAPI-encrypted VPN credentials, optionally installs Windows autostart,
-  packages the Firefox extension, and starts the tray app.
+  packages the browser extensions (Firefox & Chromium), and starts the tray app.
 #>
 [CmdletBinding()]
 param()
@@ -80,9 +80,9 @@ if ([string]::IsNullOrWhiteSpace($autostartAnswer) -or $autostartAnswer -in @('y
   Write-Host 'Skipped autostart setup (you can enable it later with scripts\install-autostart.ps1).' -ForegroundColor Gray
 }
 
-# 5. Package Firefox extension
+# 5. Package browser extensions (Firefox + Chromium)
 Write-Host ''
-& (Join-Path $PSScriptRoot 'package-firefox.ps1')
+& (Join-Path $PSScriptRoot 'package-extensions.ps1')
 
 # 6. Start (or restart) tray app + helper
 Write-Host ''
@@ -90,13 +90,21 @@ Write-Host ''
 & (Join-Path $PSScriptRoot 'start.ps1')
 
 Write-Host ''
-Write-Host '=== Next Step: Load the Firefox Extension ===' -ForegroundColor Cyan
-Write-Host 'Quick load (temporary until Firefox restarts):' -ForegroundColor White
-Write-Host '  1. Open  about:debugging#/runtime/this-firefox  in Firefox' -ForegroundColor Gray
-Write-Host '  2. Click "Load Temporary Add-on..."' -ForegroundColor Gray
-Write-Host "  3. Select: $(Join-Path $repoRoot 'extension\manifest.json')" -ForegroundColor Gray
+Write-Host '=== Next Step: Load the Browser Extension ===' -ForegroundColor Cyan
+Write-Host 'Chrome / Edge / Brave / Opera / Vivaldi (Manifest V3):' -ForegroundColor White
+Write-Host '  1. Open your browser extensions page:' -ForegroundColor Gray
+Write-Host '     - Chrome : chrome://extensions' -ForegroundColor Gray
+Write-Host '     - Edge   : edge://extensions' -ForegroundColor Gray
+Write-Host '     - Brave  : brave://extensions' -ForegroundColor Gray
+Write-Host '     - Opera  : opera://extensions' -ForegroundColor Gray
+Write-Host '     - Vivaldi: vivaldi://extensions' -ForegroundColor Gray
+Write-Host '  2. Enable "Developer mode"' -ForegroundColor Gray
+Write-Host "  3. Click `"Load unpacked`" and select: $(Join-Path $repoRoot 'dist\chromium')" -ForegroundColor Gray
 Write-Host ''
-Write-Host 'Permanent install (.xpi built at dist\uni-vpn-auto.xpi):' -ForegroundColor White
-Write-Host '  See README.md for Developer Edition/ESR or Mozilla Add-ons signing.' -ForegroundColor Gray
+Write-Host 'Firefox (and LibreWolf / Waterfox / Zen):' -ForegroundColor White
+Write-Host '  Quick load (temporary): about:debugging#/runtime/this-firefox -> "Load Temporary Add-on..."' -ForegroundColor Gray
+Write-Host "    Select: $(Join-Path $repoRoot 'extension\manifest.json')" -ForegroundColor Gray
+Write-Host '  Permanent install (.xpi built at dist\uni-vpn-auto-firefox.xpi):' -ForegroundColor Gray
+Write-Host '    See README.md for Developer Edition/ESR or Mozilla Add-ons signing.' -ForegroundColor Gray
 Write-Host ''
 Write-Host 'Setup complete!' -ForegroundColor Green

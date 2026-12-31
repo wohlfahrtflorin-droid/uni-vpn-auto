@@ -1,4 +1,5 @@
 (() => {
+  const api = globalThis.browser ?? globalThis.chrome;
   const BLOCK_PHRASES = [
     'dieser dienst ist vorübergehend nur im uni-netz erreichbar',
     'this service is temporarily available only via the university network',
@@ -39,7 +40,7 @@
 
   if (!isUniBlockPage()) return;
 
-  browser.runtime
+  api.runtime
     .sendMessage({ type: 'UNI_BLOCK_PAGE_DETECTED' })
     .then((response) => {
       if (!response?.reachable) {

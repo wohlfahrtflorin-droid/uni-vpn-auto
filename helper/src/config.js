@@ -10,7 +10,7 @@ export const DEFAULT_CONFIG = {
   closeGuiBeforeConnect: true,
   autoEnabled: true,
   disconnectDelaySeconds: 60,
-  heartbeatTimeoutSeconds: 45,
+  heartbeatTimeoutSeconds: 90,
   pollIntervalSeconds: 5,
   skipOnCampusWifi: true,
   campusWifiSsids: ['eduroam', 'uni-halle', 'MLU'],

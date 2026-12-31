@@ -1,3 +1,7 @@
+const api = globalThis.browser ?? globalThis.chrome;
+const actionApi = api.action ?? api.browserAction;
+const sessionStorageApi = api.storage?.session ?? null;
+
 const HELPER_URL = 'http://127.0.0.1:47821';
 const DEFAULT_DOMAINS = [
   'uni-halle.de',
@@ -9,9 +13,11 @@ const DEFAULT_DOMAINS = [
 ];
 
 let cachedDomains = [...DEFAULT_DOMAINS];
+let cachedClientId = null;
 let lastVpnState = 'unknown';
 let lastStatus = null;
 let helperReachable = false;
+let runtimeStateLoaded = false;
 const blockedTabIds = new Set();
 
 function matchesDomain(urlString, domains) {
@@ -30,8 +36,57 @@ function matchesDomain(urlString, domains) {
   }
 }
 
+async function getClientId() {
+  if (cachedClientId) return cachedClientId;
+  const result = await api.storage.local.get(['clientId']);
+  if (typeof result.clientId === 'string' && result.clientId.trim()) {
+    cachedClientId = result.clientId;
+    return cachedClientId;
+  }
+  const generated =
+    typeof crypto?.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `client-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  cachedClientId = generated;
+  await api.storage.local.set({ clientId: generated });
+  return cachedClientId;
+}
+
+async function loadRuntimeState() {
+  if (runtimeStateLoaded || !sessionStorageApi) {
+    runtimeStateLoaded = true;
+    return;
+  }
+  try {
+    const data = await sessionStorageApi.get(['lastVpnState', 'blockedTabIds']);
+    if (typeof data.lastVpnState === 'string') {
+      lastVpnState = data.lastVpnState;
+    }
+    if (Array.isArray(data.blockedTabIds)) {
+      for (const id of data.blockedTabIds) {
+        if (typeof id === 'number') blockedTabIds.add(id);
+      }
+    }
+  } catch {
+    // Ignore storage.session errors if unavailable
+  }
+  runtimeStateLoaded = true;
+}
+
+async function saveRuntimeState() {
+  if (!sessionStorageApi) return;
+  try {
+    await sessionStorageApi.set({
+      lastVpnState,
+      blockedTabIds: [...blockedTabIds],
+    });
+  } catch {
+    // Ignore storage.session errors
+  }
+}
+
 async function loadDomainsFromStorage() {
-  const result = await browser.storage.local.get(['domains']);
+  const result = await api.storage.local.get(['domains']);
   if (Array.isArray(result.domains) && result.domains.length > 0) {
     cachedDomains = result.domains;
   }
@@ -40,17 +95,18 @@ async function loadDomainsFromStorage() {
 async function saveDomainsToStorage(domains) {
   if (Array.isArray(domains) && domains.length > 0) {
     cachedDomains = domains;
-    await browser.storage.local.set({ domains });
+    await api.storage.local.set({ domains });
   }
 }
 
 function setBadge(text, color) {
-  browser.browserAction.setBadgeText({ text });
+  if (!actionApi) return;
+  actionApi.setBadgeText({ text });
   if (color) {
-    browser.browserAction.setBadgeBackgroundColor({ color });
+    actionApi.setBadgeBackgroundColor({ color });
   }
-  if (browser.browserAction.setBadgeTextColor) {
-    browser.browserAction.setBadgeTextColor({ color: '#ffffff' });
+  if (actionApi.setBadgeTextColor) {
+    actionApi.setBadgeTextColor({ color: '#ffffff' });
   }
 }
 
@@ -85,18 +141,20 @@ function updateBadge(status, reachable) {
 }
 
 async function reloadBlockedTabs() {
+  await loadRuntimeState();
   const ids = [...blockedTabIds];
   blockedTabIds.clear();
+  await saveRuntimeState();
 
   for (const tabId of ids) {
     try {
-      const tab = await browser.tabs.get(tabId);
+      const tab = await api.tabs.get(tabId);
       if (tab && tab.url) {
         // If Stud.IP bounced to /dispatch.php/logout on the block page, reload root
         if (tab.url.includes('studip.uni-halle.de/dispatch.php/logout')) {
-          await browser.tabs.update(tabId, { url: 'https://studip.uni-halle.de/' });
+          await api.tabs.update(tabId, { url: 'https://studip.uni-halle.de/' });
         } else {
-          await browser.tabs.reload(tabId);
+          await api.tabs.reload(tabId);
         }
       }
     } catch {
@@ -106,9 +164,11 @@ async function reloadBlockedTabs() {
 }
 
 async function syncWithHelper() {
+  await loadRuntimeState();
   await loadDomainsFromStorage();
+  const clientId = await getClientId();
 
-  const allTabs = await browser.tabs.query({});
+  const allTabs = await api.tabs.query({});
   const activeTabs = [];
   const blockedTabs = [];
 
@@ -126,7 +186,7 @@ async function syncWithHelper() {
     const response = await fetch(`${HELPER_URL}/api/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ activeTabs, blockedTabs }),
+      body: JSON.stringify({ clientId, activeTabs, blockedTabs }),
     });
 
     if (!response.ok) {
@@ -143,6 +203,7 @@ async function syncWithHelper() {
 
     const justConnected = lastVpnState !== 'connected' && status.vpnState === 'connected';
     lastVpnState = status.vpnState;
+    await saveRuntimeState();
     updateBadge(status, true);
 
     if (justConnected && blockedTabIds.size > 0) {
@@ -180,37 +241,40 @@ async function callHelper(path, method = 'POST', body = undefined) {
 }
 
 // Tab lifecycle listeners
-browser.tabs.onCreated.addListener(() => {
+api.tabs.onCreated.addListener(() => {
   syncWithHelper();
 });
 
-browser.tabs.onRemoved.addListener((tabId) => {
-  blockedTabIds.delete(tabId);
+api.tabs.onRemoved.addListener(async (tabId) => {
+  await loadRuntimeState();
+  if (blockedTabIds.delete(tabId)) {
+    await saveRuntimeState();
+  }
   syncWithHelper();
 });
 
-browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
+api.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.url || changeInfo.status === 'complete') {
     syncWithHelper();
   }
 });
 
-// Periodic heartbeat via Alarms API + active interval
+// Periodic heartbeat via Alarms API (+ active interval in MV2 background pages)
 function ensureHeartbeatAlarm() {
-  browser.alarms.create('uni-vpn-heartbeat', { periodInMinutes: 0.5 });
+  api.alarms.create('uni-vpn-heartbeat', { periodInMinutes: 0.5 });
 }
 
-browser.runtime.onInstalled.addListener(() => {
+api.runtime.onInstalled.addListener(() => {
   ensureHeartbeatAlarm();
   syncWithHelper();
 });
 
-browser.runtime.onStartup.addListener(() => {
+api.runtime.onStartup.addListener(() => {
   ensureHeartbeatAlarm();
   syncWithHelper();
 });
 
-browser.alarms.onAlarm.addListener((alarm) => {
+api.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'uni-vpn-heartbeat') {
     syncWithHelper();
   }
@@ -219,47 +283,58 @@ browser.alarms.onAlarm.addListener((alarm) => {
 ensureHeartbeatAlarm();
 syncWithHelper();
 
-setInterval(() => {
-  syncWithHelper();
-}, 10000);
+if (typeof window !== 'undefined') {
+  setInterval(() => {
+    syncWithHelper();
+  }, 10000);
+}
 
-// Messages from content script and popup
-browser.runtime.onMessage.addListener((message, sender) => {
-  return (async () => {
-    if (message.type === 'UNI_BLOCK_PAGE_DETECTED' && sender.tab?.id != null) {
-      blockedTabIds.add(sender.tab.id);
-      const result = await syncWithHelper();
-      return { ok: true, ...result };
-    }
+async function handleMessage(message, sender) {
+  if (message.type === 'UNI_BLOCK_PAGE_DETECTED' && sender.tab?.id != null) {
+    await loadRuntimeState();
+    blockedTabIds.add(sender.tab.id);
+    await saveRuntimeState();
+    const result = await syncWithHelper();
+    return { ok: true, ...result };
+  }
 
-    if (message.type === 'GET_STATUS') {
-      return await syncWithHelper();
-    }
+  if (message.type === 'GET_STATUS') {
+    return await syncWithHelper();
+  }
 
-    if (message.type === 'CONNECT') {
-      const status = await callHelper('/api/connect', 'POST');
-      return { reachable: true, status };
-    }
+  if (message.type === 'CONNECT') {
+    const status = await callHelper('/api/connect', 'POST');
+    return { reachable: true, status };
+  }
 
-    if (message.type === 'DISCONNECT') {
-      const status = await callHelper('/api/disconnect', 'POST');
-      return { reachable: true, status };
-    }
+  if (message.type === 'DISCONNECT') {
+    const status = await callHelper('/api/disconnect', 'POST');
+    return { reachable: true, status };
+  }
 
-    if (message.type === 'SET_AUTO') {
-      const status = await callHelper('/api/auto', 'POST', { enabled: message.enabled });
-      return { reachable: true, status };
-    }
+  if (message.type === 'SET_AUTO') {
+    const status = await callHelper('/api/auto', 'POST', { enabled: message.enabled });
+    return { reachable: true, status };
+  }
 
-    if (message.type === 'UPDATE_CONFIG') {
-      const status = await callHelper('/api/config', 'PUT', message.config);
-      await syncWithHelper();
-      return { reachable: true, status };
-    }
+  if (message.type === 'UPDATE_CONFIG') {
+    const status = await callHelper('/api/config', 'PUT', message.config);
+    await syncWithHelper();
+    return { reachable: true, status };
+  }
 
-    return { error: 'Unknown message type' };
-  })().catch((err) => ({
-    reachable: helperReachable,
-    error: err.message,
-  }));
+  return { error: 'Unknown message type' };
+}
+
+// Messages from content script and popup (sendResponse + return true works in both Firefox and Chromium)
+api.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  handleMessage(message, sender)
+    .then(sendResponse)
+    .catch((err) => {
+      sendResponse({
+        reachable: helperReachable,
+        error: err?.message || 'Unexpected extension error',
+      });
+    });
+  return true;
 });

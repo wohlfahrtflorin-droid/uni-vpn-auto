@@ -1,13 +1,14 @@
 # Uni VPN Auto
 
-Automatically connects and disconnects **Cisco Secure Client** (formerly AnyConnect) on Windows whenever university websites are open in Firefox — and automatically reloads blocked university pages once the VPN tunnel is up.
+Automatically connects and disconnects **Cisco Secure Client** (formerly AnyConnect) on Windows whenever university websites are open in your browser (**Chrome, Edge, Brave, Opera, Vivaldi, or Firefox**) — and automatically reloads blocked university pages once the VPN tunnel is up.
 
 Pre-configured for **Martin Luther University Halle-Wittenberg (`vpn.uni-halle.de`)**, and easily configurable for **any university** that uses Cisco Secure Client.
 
 ## Features
 
 - **Automatic VPN activation**: Detects open university tabs (`*.uni-halle.de` by default, customizable in the extension popup) and connects Cisco Secure Client via `vpncli.exe`.
-- **Automatic VPN deactivation**: Starts a configurable grace countdown (default `60s`) once all university tabs are closed (or when Firefox closes), then disconnects cleanly.
+- **Automatic VPN deactivation**: Starts a configurable grace countdown (default `60s`) once all university tabs are closed across all open browsers, then disconnects cleanly.
+- **Multi-browser support**: Works with **Google Chrome, Microsoft Edge, Brave, Opera, Vivaldi, Arc** (Manifest V3) and **Firefox / LibreWolf / Waterfox / Zen** (Manifest V2) — even simultaneously.
 - **Auto-reload on MLU block pages**: Detects the *"Dieser Dienst ist vorübergehend nur im Uni-Netz erreichbar"* / *"This service is temporarily available only via the university network"* page, shows a status toast, and reloads automatically as soon as the VPN connects.
 - **Campus Wi-Fi aware**: Automatically skips VPN when connected to `eduroam` / `uni-halle` Wi-Fi.
 - **Secure credential storage**: Stores your password encrypted with **Windows DPAPI** (`CurrentUser` scope) in `%LOCALAPPDATA%\uni-vpn-auto\credentials.json` — never in plaintext and never inside the repository.
@@ -20,7 +21,9 @@ Pre-configured for **Martin Luther University Halle-Wittenberg (`vpn.uni-halle.d
 - **Windows 10 / 11**
 - **Cisco Secure Client** (or Cisco AnyConnect) with `vpncli.exe` — available from your university IT portal (for MLU: [ITZ Uni Halle](https://www.itz.uni-halle.de/))
 - **Node.js 20+** — download from [nodejs.org](https://nodejs.org/)
-- **Firefox 109+**
+- **Supported browser**:
+  - **Chrome / Edge / Brave / Opera / Vivaldi / Arc** (Chromium 120+, Manifest V3)
+  - **Firefox 109+** (and Gecko forks like LibreWolf, Waterfox, Zen)
 
 ## Quick Start
 
@@ -49,22 +52,40 @@ The setup script will:
 1. Verify that **Node.js 20+** and **Cisco Secure Client** are installed.
 2. Prompt for your VPN host (`vpn.uni-halle.de`), optional tunnel group, university username, and password (stored DPAPI-encrypted).
 3. Ask if you want **Uni VPN Auto** to start automatically with Windows.
-4. Build `dist\uni-vpn-auto.xpi` and start the Windows system tray app.
+4. Build all browser extensions (`dist\chromium\`, `dist\uni-vpn-auto-chromium.zip`, `dist\firefox\`, `dist\uni-vpn-auto-firefox.xpi`) and start the Windows system tray app.
 
-### 3. Load the Browser Extension in Firefox
+### 3. Load the Browser Extension
 
-#### Option A: Quick load (temporary, lasts until Firefox restarts)
+Run `npm run package:extensions` anytime to rebuild all browser packages into `dist\`.
+
+#### Google Chrome, Microsoft Edge, Brave, Opera, Vivaldi (Manifest V3)
+
+1. Open your browser's extensions page:
+   - **Chrome**: `chrome://extensions`
+   - **Microsoft Edge**: `edge://extensions`
+   - **Brave**: `brave://extensions`
+   - **Opera**: `opera://extensions`
+   - **Vivaldi**: `vivaldi://extensions`
+2. Enable **Developer mode** (top-right or left sidebar toggle).
+3. Click **Load unpacked** and select the **`dist\chromium`** folder inside this repository.
+4. Pin **Uni VPN Auto** to your toolbar to see live status (`ON`, `...`, `UNI`, etc.).
+
+> For publishing to the Chrome Web Store, Microsoft Edge Add-ons, or Opera Add-ons, upload `dist\uni-vpn-auto-chromium.zip`.
+
+#### Firefox (and LibreWolf / Waterfox / Zen)
+
+##### Option A: Quick load (temporary, lasts until Firefox restarts)
 
 1. Open `about:debugging#/runtime/this-firefox` in Firefox.
-2. Click **Load Temporary Add-on...** and select `extension\manifest.json` inside this folder.
+2. Click **Load Temporary Add-on...** and select `extension\manifest.json` (or `dist\firefox\manifest.json`).
 3. Pin **Uni VPN Auto** to your toolbar (puzzle icon → gear → **Pin to Toolbar**) to see live status (`ON`, `...`, `UNI`, etc.).
 
-#### Option B: Permanent install (`.xpi` package)
+##### Option B: Permanent install (`.xpi` package)
 
-`setup.bat` automatically builds `dist\uni-vpn-auto.xpi` (or run `npm run package:firefox` manually):
+`setup.bat` automatically builds `dist\uni-vpn-auto-firefox.xpi` (and `dist\uni-vpn-auto.xpi`, or run `npm run package:firefox` manually):
 
-- **Firefox Developer Edition / Nightly / ESR**: Open `about:config`, set `xpinstall.signatures.required` to `false`, then open `about:addons` → gear icon → **Install Add-on From File...** and select `dist\uni-vpn-auto.xpi`.
-- **Standard Firefox**: Sign `dist\uni-vpn-auto.xpi` as an unlisted (self-distributed) add-on via [Mozilla Add-ons Developer Hub](https://addons.mozilla.org/developers/) (or `web-ext sign`), then drag the signed `.xpi` into Firefox.
+- **Firefox Developer Edition / Nightly / ESR / LibreWolf / Waterfox**: Open `about:config`, set `xpinstall.signatures.required` to `false`, then open `about:addons` → gear icon → **Install Add-on From File...** and select `dist\uni-vpn-auto-firefox.xpi`.
+- **Standard Firefox**: Sign `dist\uni-vpn-auto-firefox.xpi` as an unlisted (self-distributed) add-on via [Mozilla Add-ons Developer Hub](https://addons.mozilla.org/developers/) (or `web-ext sign`), then drag the signed `.xpi` into Firefox.
 
 ## Manual Setup / Individual Scripts
 
@@ -131,7 +152,7 @@ Run the uninstall script to stop the background helper, remove Windows Startup a
 powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1
 ```
 
-Then remove the **Uni VPN Auto** add-on in Firefox (`about:addons`) and delete this folder.
+Then remove the **Uni VPN Auto** add-on in your browser's extensions page and delete this folder.
 
 ## Development & Tests
 

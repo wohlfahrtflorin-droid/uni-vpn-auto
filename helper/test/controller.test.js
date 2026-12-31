@@ -161,3 +161,32 @@ test('disconnects after browser heartbeat timeout (browser closed)', async () =>
   status = await h.controller.tick();
   assert.equal(status.vpnState, 'disconnected');
 });
+
+test('tracks tabs independently across multiple browsers (e.g. Firefox + Chrome)', async () => {
+  const h = createHarness();
+  await h.controller.tick();
+
+  // Firefox opens a uni tab
+  await h.controller.reportTabs({
+    clientId: 'firefox-1',
+    activeTabs: [{ id: 1, url: 'https://studip.uni-halle.de/' }],
+  });
+  assert.equal(h.counts().state, 'connected');
+
+  // Chrome is also open with 0 uni tabs -> must NOT trigger disconnect
+  let status = await h.controller.reportTabs({
+    clientId: 'chrome-1',
+    activeTabs: [],
+  });
+  assert.equal(status.activeTabCount, 1);
+  assert.equal(status.disconnectInSeconds, null);
+  assert.equal(status.vpnState, 'connected');
+
+  // Firefox closes its uni tab -> now 0 tabs across all browsers -> schedules disconnect
+  status = await h.controller.reportTabs({
+    clientId: 'firefox-1',
+    activeTabs: [],
+  });
+  assert.equal(status.activeTabCount, 0);
+  assert.equal(status.disconnectInSeconds, 30);
+});

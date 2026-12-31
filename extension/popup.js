@@ -1,3 +1,5 @@
+const api = globalThis.browser ?? globalThis.chrome;
+
 const statusDot = document.getElementById('statusDot');
 const statusBadge = document.getElementById('statusBadge');
 const alertBox = document.getElementById('alertBox');
@@ -18,7 +20,7 @@ let currentStatus = null;
 
 async function sendMessage(msg) {
   try {
-    return (await browser.runtime.sendMessage(msg)) || { reachable: false };
+    return (await api.runtime.sendMessage(msg)) || { reachable: false };
   } catch {
     return { reachable: false };
   }
@@ -175,7 +177,7 @@ addDomainForm.addEventListener('submit', async (e) => {
 
 addCurrentBtn.addEventListener('click', async () => {
   if (!currentStatus) return;
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url) return;
   try {
     const hostname = new URL(tab.url).hostname.toLowerCase();
@@ -187,7 +189,7 @@ addCurrentBtn.addEventListener('click', async () => {
     });
     render(res);
   } catch {
-    // Ignore non-http tabs (about:, moz-extension:)
+    // Ignore non-http tabs (about:, moz-extension:, chrome-extension:, edge:)
   }
 });
 

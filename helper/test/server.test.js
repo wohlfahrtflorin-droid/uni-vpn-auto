@@ -7,6 +7,7 @@ test('isAllowedOrigin permits browser extensions and non-browser local clients, 
   assert.equal(isAllowedOrigin(''), true);
   assert.equal(isAllowedOrigin('moz-extension://12345678-abcd-ef00-1234-567890abcdef'), true);
   assert.equal(isAllowedOrigin('chrome-extension://abcdefghijklmnopqrstuvwxyzabcdef'), true);
+  assert.equal(isAllowedOrigin('safari-web-extension://12345678-abcd-ef00-1234-567890abcdef'), true);
 
   assert.equal(isAllowedOrigin('https://evil.example.com'), false);
   assert.equal(isAllowedOrigin('http://localhost:3000'), false);

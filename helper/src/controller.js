@@ -23,6 +23,7 @@ export class VpnController {
     this.vpnState = 'unknown';
     this.wifiSsid = null;
     this.onCampusWifi = false;
+    this.clients = new Map();
     this.activeTabs = [];
     this.blockedTabs = [];
     this.lastHeartbeatAt = null;
@@ -92,10 +93,31 @@ export class VpnController {
     }
   }
 
-  async reportTabs({ activeTabs = [], blockedTabs = [] } = {}) {
-    this.activeTabs = Array.isArray(activeTabs) ? activeTabs : [];
-    this.blockedTabs = Array.isArray(blockedTabs) ? blockedTabs : [];
-    this.lastHeartbeatAt = this.now();
+  rebuildTabLists() {
+    const activeTabs = [];
+    const blockedTabs = [];
+    for (const [clientId, state] of this.clients.entries()) {
+      for (const tab of state.activeTabs) {
+        activeTabs.push({ ...tab, clientId });
+      }
+      for (const tab of state.blockedTabs) {
+        blockedTabs.push({ ...tab, clientId });
+      }
+    }
+    this.activeTabs = activeTabs;
+    this.blockedTabs = blockedTabs;
+  }
+
+  async reportTabs({ clientId = 'default', activeTabs = [], blockedTabs = [] } = {}) {
+    const id = typeof clientId === 'string' && clientId.trim() ? clientId.trim() : 'default';
+    const now = this.now();
+    this.clients.set(id, {
+      activeTabs: Array.isArray(activeTabs) ? activeTabs : [],
+      blockedTabs: Array.isArray(blockedTabs) ? blockedTabs : [],
+      lastHeartbeatAt: now,
+    });
+    this.lastHeartbeatAt = now;
+    this.rebuildTabLists();
     await this.reconcile();
     return this.getStatus();
   }
@@ -103,15 +125,19 @@ export class VpnController {
   async tick() {
     await this.refreshEnvironment();
 
-    // If browser closed and heartbeats stopped while we thought tabs were open, clear tabs.
-    if (
-      this.activeTabs.length > 0 &&
-      this.lastHeartbeatAt !== null &&
-      this.now() - this.lastHeartbeatAt > this.config.heartbeatTimeoutSeconds * 1000
-    ) {
-      this.logger.info('Browser heartbeat timed out; assuming university tabs are closed.');
-      this.activeTabs = [];
-      this.blockedTabs = [];
+    // Remove stale browser clients whose heartbeats timed out (browser closed).
+    const now = this.now();
+    const timeoutMs = (this.config.heartbeatTimeoutSeconds ?? 90) * 1000;
+    let removedAny = false;
+    for (const [clientId, state] of this.clients.entries()) {
+      if (now - state.lastHeartbeatAt > timeoutMs) {
+        this.clients.delete(clientId);
+        removedAny = true;
+      }
+    }
+    if (removedAny) {
+      this.logger.info('Browser heartbeat timed out; clearing tabs for disconnected browser.');
+      this.rebuildTabLists();
     }
 
     await this.reconcile();

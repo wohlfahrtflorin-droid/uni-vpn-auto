@@ -12,7 +12,11 @@ const MAX_LOG_BYTES = 1024 * 1024; // 1 MB
 
 export function isAllowedOrigin(origin) {
   if (!origin) return true;
-  return origin.startsWith('moz-extension://') || origin.startsWith('chrome-extension://');
+  return (
+    origin.startsWith('moz-extension://') ||
+    origin.startsWith('chrome-extension://') ||
+    origin.startsWith('safari-web-extension://')
+  );
 }
 
 function rotateLogIfNeeded(logPath) {
@@ -139,7 +143,10 @@ export function startServer() {
 
       if (req.method === 'POST' && url.pathname === '/api/heartbeat') {
         const body = await readJsonBody(req);
-        const status = await controller.reportTabs(body);
+        const status = await controller.reportTabs({
+          ...body,
+          clientId: body.clientId || origin || 'default',
+        });
         return sendJson(res, 200, status, origin);
       }
 
