@@ -115,7 +115,7 @@ function render(response) {
 }
 
 function renderDomains(domains) {
-  domainList.innerHTML = '';
+  domainList.replaceChildren();
   for (const domain of domains) {
     const chip = document.createElement('span');
     chip.className = 'domain-chip';

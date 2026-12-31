@@ -3,9 +3,10 @@
   "name": "Uni VPN Auto",
   "version": "0.1.0",
   "description": "Automatically connects and disconnects Cisco Secure Client VPN when university tabs are open, and reloads blocked university pages.",
+  "homepage_url": "https://github.com/wohlfahrtflorin-droid/uni-vpn-auto",
   "browser_specific_settings": {
     "gecko": {
-      "id": "uni-vpn-auto@local",
+      "id": "uni-vpn-auto@wohlfahrtflorin-droid.github.io",
       "strict_min_version": "109.0",
       "data_collection_permissions": {
         "required": [
