@@ -159,7 +159,9 @@ $payload = [ordered]@{
   updatedAt         = (Get-Date).ToString('o')
 }
 
-$payload | ConvertTo-Json | Set-Content -Path $credPath -Encoding UTF8
+$json = $payload | ConvertTo-Json
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($credPath, $json, $utf8NoBom)
 
 Write-Host ''
 Write-Host "Credentials saved securely to: $credPath" -ForegroundColor Green
