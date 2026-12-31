@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "start": "node helper/src/server.js",
-    "test": "node --test helper/test/*.test.js"
+    "test": "node --test helper/test/*.test.js",
+    "package:firefox": "powershell -ExecutionPolicy Bypass -File ./scripts/package-firefox.ps1"
   },
   "engines": {
     "node": ">=20.0.0"

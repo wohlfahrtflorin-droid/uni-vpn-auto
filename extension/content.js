@@ -39,20 +39,24 @@
 
   if (!isUniBlockPage()) return;
 
-  chrome.runtime.sendMessage({ type: 'UNI_BLOCK_PAGE_DETECTED' }, (response) => {
-    if (chrome.runtime.lastError) return;
-    if (!response?.reachable) {
-      showToast('Uni VPN Auto: Local helper is not running. Start the Uni VPN tray app.', '#ef4444');
-      return;
-    }
-    const status = response.status;
-    if (status?.vpnState === 'connected') {
-      showToast('Uni VPN connected — reloading page...', '#16a34a');
-      setTimeout(() => window.location.reload(), 800);
-    } else if (status?.autoEnabled) {
-      showToast('Uni VPN Auto: Connecting to vpn.uni-halle.de… Page will reload automatically.', '#f59e0b');
-    } else {
-      showToast('Uni VPN Auto is paused. Open the extension popup to connect.', '#64748b');
-    }
-  });
+  browser.runtime
+    .sendMessage({ type: 'UNI_BLOCK_PAGE_DETECTED' })
+    .then((response) => {
+      if (!response?.reachable) {
+        showToast('Uni VPN Auto: Local helper is not running. Start the Uni VPN tray app.', '#ef4444');
+        return;
+      }
+      const status = response.status;
+      if (status?.vpnState === 'connected') {
+        showToast('Uni VPN connected — reloading page...', '#16a34a');
+        setTimeout(() => window.location.reload(), 800);
+      } else if (status?.autoEnabled) {
+        showToast('Uni VPN Auto: Connecting to vpn.uni-halle.de… Page will reload automatically.', '#f59e0b');
+      } else {
+        showToast('Uni VPN Auto is paused. Open the extension popup to connect.', '#64748b');
+      }
+    })
+    .catch(() => {
+      // Ignore messaging errors if extension is reloading
+    });
 })();

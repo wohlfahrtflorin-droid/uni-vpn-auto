@@ -17,7 +17,7 @@ Automatically connects and disconnects **Cisco Secure Client** (`vpn.uni-halle.d
 - Windows 10/11
 - [Cisco Secure Client](https://www.itz.uni-halle.de/) (`vpncli.exe`)
 - Node.js 20+
-- Any Chromium-based browser (Opera, Chrome, Edge, Brave, Vivaldi)
+- Firefox (109+)
 
 ## Quick Start
 
@@ -43,15 +43,26 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1
 
 (Remove from startup anytime with `.\scripts\install-autostart.ps1 -Uninstall`.)
 
-### 3. Load the Browser Extension (Opera / Chrome / Edge)
+### 3. Load the Browser Extension in Firefox
 
-1. Open your browser's Extensions page:
-   - **Opera**: `opera://extensions`
-   - **Chrome**: `chrome://extensions`
-   - **Edge**: `edge://extensions`
-2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and select the `extension` folder inside this repository.
-4. Pin **Uni VPN Auto** to your toolbar to see live status (`ON`, `...`, `UNI`, etc.).
+#### Quick load (temporary, lasts until Firefox restarts)
+
+1. Open `about:debugging#/runtime/this-firefox` in Firefox.
+2. Click **Load Temporary Add-on...** and select `extension\manifest.json` inside this repository.
+3. Pin **Uni VPN Auto** to your toolbar (puzzle icon → gear → **Pin to Toolbar**) to see live status (`ON`, `...`, `UNI`, etc.).
+
+#### Permanent install (`.xpi` package)
+
+Build the `.xpi` package:
+
+```powershell
+npm run package:firefox
+```
+
+This creates `dist\uni-vpn-auto.xpi`:
+
+- **Firefox Developer Edition / Nightly / ESR**: Open `about:config`, set `xpinstall.signatures.required` to `false`, then open `about:addons` → gear icon → **Install Add-on From File...** and select `dist\uni-vpn-auto.xpi`.
+- **Standard Firefox**: Sign `dist\uni-vpn-auto.xpi` as an unlisted (self-distributed) add-on via [Mozilla Add-ons Developer Hub](https://addons.mozilla.org/developers/) (or `web-ext sign`), then drag the signed `.xpi` into Firefox.
 
 ## Configuration
 

@@ -1,20 +1,32 @@
 {
-  "manifest_version": 3,
+  "manifest_version": 2,
   "name": "Uni VPN Auto",
   "version": "0.1.0",
   "description": "Automatically connects and disconnects Cisco Secure Client VPN when university tabs are open, and reloads blocked university pages.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "uni-vpn-auto@local",
+      "strict_min_version": "109.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  },
   "permissions": [
     "tabs",
     "storage",
-    "alarms"
-  ],
-  "host_permissions": [
+    "alarms",
     "http://127.0.0.1:47821/*"
   ],
   "background": {
-    "service_worker": "background.js"
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": true
   },
-  "action": {
+  "browser_action": {
     "default_popup": "popup.html",
     "default_title": "Uni VPN Auto",
     "default_icon": {

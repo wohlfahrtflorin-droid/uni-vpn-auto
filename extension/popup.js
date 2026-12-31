@@ -16,12 +16,12 @@ const delaySelect = document.getElementById('delaySelect');
 
 let currentStatus = null;
 
-function sendMessage(msg) {
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage(msg, (response) => {
-      resolve(response || { reachable: false });
-    });
-  });
+async function sendMessage(msg) {
+  try {
+    return (await browser.runtime.sendMessage(msg)) || { reachable: false };
+  } catch {
+    return { reachable: false };
+  }
 }
 
 function showAlert(text) {
@@ -175,7 +175,7 @@ addDomainForm.addEventListener('submit', async (e) => {
 
 addCurrentBtn.addEventListener('click', async () => {
   if (!currentStatus) return;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url) return;
   try {
     const hostname = new URL(tab.url).hostname.toLowerCase();
@@ -187,7 +187,7 @@ addCurrentBtn.addEventListener('click', async () => {
     });
     render(res);
   } catch {
-    // Ignore non-http tabs (chrome://, opera://)
+    // Ignore non-http tabs (about:, moz-extension:)
   }
 });
 
