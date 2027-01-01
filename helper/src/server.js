@@ -74,24 +74,28 @@ function readJsonBody(req) {
   });
 }
 
-function corsHeaders(origin) {
+export function corsHeaders(origin, reqHeaders = {}) {
   if (origin && isAllowedOrigin(origin)) {
-    return {
+    const headers = {
       'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
       Vary: 'Origin',
     };
+    if (reqHeaders['access-control-request-private-network'] === 'true') {
+      headers['Access-Control-Allow-Private-Network'] = 'true';
+    }
+    return headers;
   }
   return {};
 }
 
-function sendJson(res, statusCode, payload, origin) {
+function sendJson(res, statusCode, payload, origin, reqHeaders) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    ...corsHeaders(origin),
+    ...corsHeaders(origin, reqHeaders),
   });
   res.end(body);
 }
@@ -127,7 +131,7 @@ export function startServer() {
     }
 
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, corsHeaders(origin));
+      res.writeHead(204, corsHeaders(origin, req.headers));
       res.end();
       return;
     }
@@ -198,9 +202,9 @@ export function startServer() {
     process.exit(1);
   });
 
-  server.listen(config.port, config.host, async () => {
+  server.listen(config.port, config.host, () => {
     logger.info(`uni-vpn-auto helper listening on http://${config.host}:${config.port}`);
-    await controller.tick();
+    controller.tick().catch((err) => logger.error(`Initial tick error: ${err.message}`));
   });
 
   const intervalMs = Math.max(2000, (config.pollIntervalSeconds || 5) * 1000);
@@ -214,6 +218,14 @@ export function startServer() {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  process.on('unhandledRejection', (reason) => {
+    const msg = reason instanceof Error ? reason.stack || reason.message : String(reason);
+    logger.error(`Unhandled promise rejection: ${msg}`);
+  });
+  process.on('uncaughtException', (err) => {
+    logger.error(`Uncaught exception: ${err?.stack || err?.message || String(err)}`);
+    process.exit(1);
+  });
 
   return { server, controller };
 }

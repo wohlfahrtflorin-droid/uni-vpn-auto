@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
   Windows System Tray controller for Uni VPN Auto.
-  Starts the Node.js local helper if not already running and displays live VPN status.
+  Starts the Node.js local helper if not already running, auto-restarts it if it exits,
+  and displays live VPN status.
 #>
 [CmdletBinding()]
 param()
@@ -19,8 +20,49 @@ if (-not $createdNew) {
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $helperEntry = Join-Path $repoRoot 'helper\src\server.js'
 $setupScript = Join-Path $repoRoot 'scripts\setup-credentials.ps1'
-$logPath = Join-Path (Join-Path $env:LOCALAPPDATA 'uni-vpn-auto') 'helper.log'
+$dataDir = Join-Path $env:LOCALAPPDATA 'uni-vpn-auto'
+$logPath = Join-Path $dataDir 'helper.log'
 $apiBase = 'http://127.0.0.1:47821'
+
+$script:helperProc = $null
+$script:offlineTicks = 0
+$script:lastRestartAttempt = [DateTime]::MinValue
+$script:shuttingDown = $false
+$script:startedAt = Get-Date
+
+function Write-TrayLog {
+  param(
+    [string]$Level,
+    [string]$Message
+  )
+  try {
+    if (-not (Test-Path $dataDir)) {
+      New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+    }
+    $ts = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+    Add-Content -Path $logPath -Value "[$ts] [$Level] [tray] $Message" -Encoding UTF8
+  } catch {
+    # Ignore logging failures
+  }
+}
+
+function Resolve-NodeExecutable {
+  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+  if ($nodeCmd -and (Test-Path $nodeCmd.Source)) {
+    return $nodeCmd.Source
+  }
+  $candidates = @(
+    (Join-Path $env:ProgramFiles 'nodejs\node.exe'),
+    (Join-Path ${env:ProgramFiles(x86)} 'nodejs\node.exe'),
+    (Join-Path $env:LOCALAPPDATA 'Programs\nodejs\node.exe')
+  )
+  foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path $candidate)) {
+      return $candidate
+    }
+  }
+  return $null
+}
 
 function Test-HelperAlive {
   try {
@@ -32,25 +74,40 @@ function Test-HelperAlive {
 }
 
 function Start-HelperProcess {
-  if (Test-HelperAlive) { return $null }
-  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
-  if (-not $nodeCmd) {
-    [System.Windows.Forms.MessageBox]::Show(
-      "Node.js (v20+) was not found in PATH.`n`nPlease install Node.js from https://nodejs.org/ and restart Uni VPN Auto.",
-      'Uni VPN Auto - Node.js Required',
-      [System.Windows.Forms.MessageBoxButtons]::OK,
-      [System.Windows.Forms.MessageBoxIcon]::Error
-    ) | Out-Null
+  param([switch]$ShowDialogOnMissingNode)
+
+  if (Test-HelperAlive) { return $script:helperProc }
+
+  $nodePath = Resolve-NodeExecutable
+  if (-not $nodePath) {
+    Write-TrayLog -Level 'ERROR' -Message 'Node.js (v20+) was not found in PATH or standard install directories.'
+    if ($ShowDialogOnMissingNode) {
+      [System.Windows.Forms.MessageBox]::Show(
+        "Node.js (v20+) was not found in PATH.`n`nPlease install Node.js from https://nodejs.org/ and restart Uni VPN Auto.",
+        'Uni VPN Auto - Node.js Required',
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Error
+      ) | Out-Null
+    }
     return $null
   }
-  $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = $nodeCmd.Source
-  $psi.Arguments = "`"$helperEntry`""
-  $psi.WorkingDirectory = $repoRoot
-  $psi.UseShellExecute = $false
-  $psi.CreateNoWindow = $true
-  $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-  return [System.Diagnostics.Process]::Start($psi)
+
+  try {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $nodePath
+    $psi.Arguments = "`"$helperEntry`""
+    $psi.WorkingDirectory = $repoRoot
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $script:lastRestartAttempt = Get-Date
+    Write-TrayLog -Level 'INFO' -Message "Started helper process (PID $($proc.Id)) using $nodePath."
+    return $proc
+  } catch {
+    Write-TrayLog -Level 'ERROR' -Message "Failed to start helper process: $($_.Exception.Message)"
+    return $null
+  }
 }
 
 function New-StatusIcon {
@@ -79,7 +136,7 @@ $icons = @{
   error        = New-StatusIcon ([System.Drawing.Color]::FromArgb(239, 68, 68))
 }
 
-$helperProc = Start-HelperProcess
+$script:helperProc = Start-HelperProcess -ShowDialogOnMissingNode
 
 $notify = New-Object System.Windows.Forms.NotifyIcon
 $notify.Icon = $icons.disconnected
@@ -87,7 +144,7 @@ $notify.Text = 'Uni VPN Auto: Starting...'
 $notify.Visible = $true
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
-$itemStatus = $menu.Items.Add('Status: Checking...')
+$itemStatus = $menu.Items.Add('Status: Starting...')
 $itemStatus.Enabled = $false
 $menu.Items.Add('-') | Out-Null
 
@@ -97,6 +154,7 @@ $itemConnect = $menu.Items.Add('Connect now')
 $itemDisconnect = $menu.Items.Add('Disconnect')
 $menu.Items.Add('-') | Out-Null
 
+$itemRestartHelper = $menu.Items.Add('Restart helper')
 $itemCreds = $menu.Items.Add('Setup VPN credentials...')
 $itemLogs = $menu.Items.Add('Open log file')
 $menu.Items.Add('-') | Out-Null
@@ -118,8 +176,11 @@ function Invoke-ApiPost {
 }
 
 function Update-TrayState {
+  if ($script:shuttingDown) { return }
+
   try {
     $s = Invoke-RestMethod -Uri "$apiBase/api/status" -Method Get -TimeoutSec 2
+    $script:offlineTicks = 0
     $itemAuto.Checked = [bool]$s.autoEnabled
 
     if ($s.onCampusWifi) {
@@ -146,9 +207,27 @@ function Update-TrayState {
     $tooltip = "Uni VPN Auto: $label"
     $notify.Text = $tooltip.Substring(0, [Math]::Min($tooltip.Length, 63))
   } catch {
+    $script:offlineTicks++
+    $sinceStartSec = ((Get-Date) - $script:startedAt).TotalSeconds
+
+    if ($sinceStartSec -lt 5 -and $script:offlineTicks -le 1) {
+      $notify.Icon = $icons.disconnected
+      $itemStatus.Text = 'Status: Starting...'
+      $notify.Text = 'Uni VPN Auto: Starting...'
+      return
+    }
+
     $notify.Icon = $icons.error
     $itemStatus.Text = 'Status: Helper offline'
     $notify.Text = 'Uni VPN Auto: Helper offline'
+
+    # Auto-restart helper if it exited and cooldown has passed
+    $helperExited = ($null -eq $script:helperProc) -or $script:helperProc.HasExited
+    $sinceRestartSec = ((Get-Date) - $script:lastRestartAttempt).TotalSeconds
+    if ($script:offlineTicks -ge 2 -and $helperExited -and $sinceRestartSec -ge 15) {
+      Write-TrayLog -Level 'WARN' -Message 'Helper unreachable; attempting automatic restart.'
+      $script:helperProc = Start-HelperProcess
+    }
   }
 }
 
@@ -167,6 +246,14 @@ $itemDisconnect.Add_Click({
   Update-TrayState
 })
 
+$itemRestartHelper.Add_Click({
+  Invoke-ApiPost -Path '/api/shutdown' | Out-Null
+  Start-Sleep -Milliseconds 300
+  $script:helperProc = Start-HelperProcess -ShowDialogOnMissingNode
+  $script:offlineTicks = 0
+  Update-TrayState
+})
+
 $itemCreds.Add_Click({
   Start-Process powershell.exe -ArgumentList "-NoExit -ExecutionPolicy Bypass -File `"$setupScript`""
 })
@@ -175,7 +262,6 @@ $itemLogs.Add_Click({
   if (Test-Path $logPath) {
     Start-Process notepad.exe -ArgumentList "`"$logPath`""
   } else {
-    $dataDir = Split-Path -Parent $logPath
     if (Test-Path $dataDir) {
       Start-Process explorer.exe -ArgumentList "`"$dataDir`""
     }
@@ -188,6 +274,7 @@ $timer.Add_Tick({ Update-TrayState })
 $timer.Start()
 
 $itemQuit.Add_Click({
+  $script:shuttingDown = $true
   $timer.Stop()
   Invoke-ApiPost -Path '/api/shutdown' | Out-Null
   $notify.Visible = $false
@@ -199,6 +286,7 @@ Update-TrayState
 try {
   [System.Windows.Forms.Application]::Run()
 } finally {
+  $script:shuttingDown = $true
   $timer.Stop()
   $timer.Dispose()
   $notify.Visible = $false
